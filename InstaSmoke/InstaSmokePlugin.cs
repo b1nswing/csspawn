@@ -14,6 +14,8 @@ public record Spawn(CsTeam Team, int Number, float X, float Y, float Z, float Ya
     public string Label => $"{(Team == CsTeam.Terrorist ? "T" : "CT")}{Number}";
 }
 
+public record Checkpoint(float X, float Y, float Z, float Pitch, float Yaw);
+
 public class InstaSmokePlugin : BasePlugin
 {
     public override string ModuleName => "InstaSmoke";
@@ -66,6 +68,9 @@ public class InstaSmokePlugin : BasePlugin
     private readonly HashSet<int> _pingEventSlots = new();  // players whose last ping produced a ping event
     private bool _showMarkers = true;
 
+    // One checkpoint per player (by slot); !save overwrites it. Cleared on map change.
+    private readonly Dictionary<int, Checkpoint> _checkpoints = new();
+
     private const int DamageBufferHealth = 10000;
     private const int MaxHealth = 100;
     private static readonly Dictionary<string, string> UtilityNames = new()
@@ -92,6 +97,7 @@ public class InstaSmokePlugin : BasePlugin
         RegisterListener<Listeners.OnMapStart>(_ =>
         {
             _lastSpawn.Clear();
+            _checkpoints.Clear();
             _rings.Clear();
             _markerEntities.Clear();
             AddTimer(2.0f, ApplyPracticeSettings);
@@ -177,6 +183,40 @@ public class InstaSmokePlugin : BasePlugin
         info.ReplyToCommand($"{Prefix} Spawn markers {(_showMarkers ? "ON" : "OFF")}");
     }
 
+    [ConsoleCommand("css_save", "Save your position as the checkpoint (replaces the old one)")]
+    public void OnSaveCheckpoint(CCSPlayerController? player, CommandInfo info)
+    {
+        var pawn = player?.PlayerPawn.Value;
+        if (player == null || !player.PawnIsAlive || pawn?.AbsOrigin == null)
+            return;
+
+        var origin = pawn.AbsOrigin;
+        var angles = pawn.EyeAngles;
+        _checkpoints[player.Slot] = new Checkpoint(origin.X, origin.Y, origin.Z, angles.X, angles.Y);
+        info.ReplyToCommand($"{Prefix} Checkpoint saved. !tp to return.");
+    }
+
+    [ConsoleCommand("css_tp", "Teleport to your checkpoint")]
+    public void OnTeleportCheckpoint(CCSPlayerController? player, CommandInfo info)
+    {
+        var pawn = player?.PlayerPawn.Value;
+        if (player == null || pawn == null)
+            return;
+        if (!player.PawnIsAlive)
+        {
+            info.ReplyToCommand($"{Prefix} Join a team and be alive to teleport.");
+            return;
+        }
+        if (!_checkpoints.TryGetValue(player.Slot, out var checkpoint))
+        {
+            info.ReplyToCommand($"{Prefix} No checkpoint yet. Use !save first.");
+            return;
+        }
+
+        pawn.Teleport(new Vector(checkpoint.X, checkpoint.Y, checkpoint.Z),
+            new QAngle(checkpoint.Pitch, checkpoint.Yaw, 0), new Vector(0, 0, 0));
+    }
+
     [ConsoleCommand("css_smoke", "Give yourself a smoke grenade")]
     public void OnSmoke(CCSPlayerController? player, CommandInfo info)
     {
@@ -224,7 +264,7 @@ public class InstaSmokePlugin : BasePlugin
     [ConsoleCommand("css_commands", "List InstaSmoke commands")]
     public void OnCommands(CCSPlayerController? player, CommandInfo info)
     {
-        info.ReplyToCommand($"{Prefix} !spawns  !t<n>  !ct<n>  !next  !prev  !ping [on|off]  !show [on|off]  !clear  !r(ethrow)  !smoke  !practice  !map <name>  !rcon <command>");
+        info.ReplyToCommand($"{Prefix} !spawns  !t<n>  !ct<n>  !next  !prev  !ping [on|off]  !show [on|off]  !clear  !r(ethrow)  !save  !tp  !smoke  !practice  !map <name>  !rcon <command>");
     }
 
     // A round restart cleans up plugin-created entities, so markers are redrawn every round.

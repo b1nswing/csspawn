@@ -32,6 +32,8 @@ Keep FACEIT AC closed while practicing (not required, just a precaution).
 | `!ping [on\|off]` | Toggle both ping actions |
 | `!show [on\|off]` | Toggle spawn markers: squares on the floor + labels. Orange T, blue CT; priority-0 spawns are bright with a double outline, extra spawns are dim and thin; green = the spawn you're on |
 | `!r` / `!rethrow` | Rethrow your last grenade (same spot, same velocity) |
+| `!save` | Save your position + view angle as your checkpoint (overwrites the previous one) |
+| `!tp` | Teleport back to your checkpoint |
 | `!smoke` | Give yourself a smoke |
 | `!practice` | Re-apply practice settings (restarts the round) |
 | `!map mirage` | Change map (`de_` is added if no prefix) |
@@ -43,7 +45,8 @@ no bots, no ping cooldown) are applied automatically on every map load. Players 
 utility damage is reported in chat instead (HP after armor, e.g. `HE → b1nswing: 57 HP (-13 armor)`;
 fire is summed per burn).
 
-Rethrow on a key (CS2 console, saved by CS2): `bind "j" "css_r"`.
+Rethrow on a key (CS2 console, saved by CS2): `bind "j" "css_r"`. Same for checkpoints:
+`bind "k" "css_save"` and `bind "l" "css_tp"`.
 Binding `sv_rethrow_last_grenade` directly does not work on dedicated servers: clients aren't
 allowed to run it (not FCVAR_CLIENT_CAN_EXECUTE), so the plugin runs it on the player's behalf.
 
