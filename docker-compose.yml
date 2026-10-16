@@ -1,0 +1,22 @@
+services:
+  # Compiles the plugin and drops it into the server's plugins folder (hot reloaded).
+  # Run via scripts/deploy.ps1.
+  build:
+    image: mcr.microsoft.com/dotnet/sdk:10.0
+    working_dir: /src
+    volumes:
+      - ./InstaSmoke:/src
+      - nuget-cache:/root/.nuget/packages
+      - ./cs2-server/game/csgo/addons/counterstrikesharp/plugins:/plugins
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        dotnet publish -c Release -o /tmp/out --nologo -v quiet
+        mkdir -p /plugins/InstaSmoke
+        cp /tmp/out/InstaSmoke.dll /tmp/out/InstaSmoke.pdb /plugins/InstaSmoke/
+        echo "Deployed InstaSmoke to the server's plugins folder"
+
+volumes:
+  nuget-cache:
