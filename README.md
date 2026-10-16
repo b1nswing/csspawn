@@ -39,7 +39,9 @@ Keep FACEIT AC closed while practicing (not required, just a precaution).
 | `!commands` | Show this list in game |
 
 Practice settings (infinite ammo, grenade trail + utility camera, no freezetime, buy anywhere, respawn,
-no bots, no ping cooldown) are applied automatically on every map load. Players are immortal.
+no bots, no ping cooldown) are applied automatically on every map load. Players are immortal, and
+utility damage is reported in chat instead (HP after armor, e.g. `HE → b1nswing: 57 HP (-13 armor)`;
+fire is summed per burn).
 
 Rethrow on a key (CS2 console, saved by CS2): `bind "j" "css_r"`.
 Binding `sv_rethrow_last_grenade` directly does not work on dedicated servers: clients aren't

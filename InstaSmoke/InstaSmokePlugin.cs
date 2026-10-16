@@ -66,6 +66,23 @@ public class InstaSmokePlugin : BasePlugin
     private readonly HashSet<int> _pingEventSlots = new();  // players whose last ping produced a ping event
     private bool _showMarkers = true;
 
+    private const int DamageBufferHealth = 10000;
+    private const int MaxHealth = 100;
+    private static readonly Dictionary<string, string> UtilityNames = new()
+    {
+        ["hegrenade_projectile"] = "HE",
+        ["inferno"] = "Fire",
+        ["molotov_projectile"] = "Molotov hit",
+        ["flashbang_projectile"] = "Flash hit",
+        ["smokegrenade_projectile"] = "Smoke hit",
+        ["decoy_projectile"] = "Decoy",
+    };
+
+    private record Burn(int Health, int Armor, float Started, CounterStrikeSharp.API.Modules.Timers.Timer? Timer);
+
+    private readonly Dictionary<uint, (int Health, int Armor)> _healthBeforeHit = new();
+    private readonly Dictionary<uint, Burn> _burns = new();  // ongoing fire damage per pawn
+
     // Ring beams per spawn label (e.g. "T3"), plus every marker entity for cleanup.
     private readonly Dictionary<string, List<CBeam>> _rings = new();
     private readonly List<CBaseEntity> _markerEntities = new();
@@ -81,11 +98,25 @@ public class InstaSmokePlugin : BasePlugin
         });
 
         AddCommandListener("player_ping", OnPingCommand);
+        RegisterListener<Listeners.OnPlayerTakeDamagePre>(OnPlayerTakeDamagePre);
+        RegisterListener<Listeners.OnPlayerTakeDamagePost>(OnPlayerTakeDamagePost);
 
         if (hotReload)
         {
             Server.NextFrame(DrawMarkers);
-            Server.NextFrame(() => Utilities.GetPlayers().ForEach(MakeImmortal));
+            // Undo leftovers from older builds: TakesDamage=false, or health stuck at the buffer value.
+            Server.NextFrame(() =>
+            {
+                foreach (var pawn in Utilities.GetPlayers().Select(p => p.PlayerPawn.Value).OfType<CCSPlayerPawn>())
+                {
+                    pawn.TakesDamage = true;
+                    if (pawn.Health > MaxHealth)
+                    {
+                        pawn.Health = MaxHealth;
+                        Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iHealth");
+                    }
+                }
+            });
         }
 
         // !t1..!t20 and !ct1..!ct20
@@ -250,20 +281,57 @@ public class InstaSmokePlugin : BasePlugin
         player?.ExecuteClientCommandFromServer("sv_rethrow_last_grenade");
     }
 
-    [GameEventHandler]
-    public HookResult OnPlayerSpawn(EventPlayerSpawn @event, GameEventInfo info)
+    // Immortality + damage report: before each hit, lift health so nothing can kill or cap the
+    // damage; after it, report what the hit took (armor already applied) and restore health/armor.
+    private HookResult OnPlayerTakeDamagePre(CCSPlayerPawn pawn, CTakeDamageInfo info)
     {
-        var player = @event.Userid;
-        if (player != null)
-            Server.NextFrame(() => MakeImmortal(player));
+        _healthBeforeHit[pawn.Index] = (Math.Min(pawn.Health, MaxHealth), pawn.ArmorValue);
+        pawn.Health = DamageBufferHealth;
         return HookResult.Continue;
     }
 
-    private static void MakeImmortal(CCSPlayerController player)
+    // Note: `result` arrives as a null pointer in this CSS build, so damage is measured from the
+    // health buffer instead.
+    private void OnPlayerTakeDamagePost(CCSPlayerPawn pawn, CTakeDamageInfo info, CTakeDamageResult result)
     {
-        if (player is { IsValid: true } && player.PlayerPawn.Value is { IsValid: true } pawn)
-            pawn.TakesDamage = false;
+        if (!_healthBeforeHit.Remove(pawn.Index, out var before))
+            return;
+        var healthLost = DamageBufferHealth - pawn.Health;
+        var armorLost = before.Armor - pawn.ArmorValue;
+        pawn.Health = before.Health;
+        pawn.ArmorValue = before.Armor;
+        Utilities.SetStateChanged(pawn, "CBaseEntity", "m_iHealth");
+        Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_ArmorValue");
+
+        var inflictor = info.Inflictor.Value?.DesignerName ?? "";
+        if (!UtilityNames.TryGetValue(inflictor, out var utility))
+            return;
+        var victim = pawn.OriginalController.Value?.PlayerName ?? "player";
+        Logger.LogInformation("{Utility} -> {Victim}: {Hp} HP, {Armor} armor", utility, victim, healthLost, armorLost);
+
+        if (inflictor != "inferno")
+        {
+            Server.PrintToChatAll($"{Prefix} {utility} → {victim}: {ChatColors.Red}{healthLost} HP{ChatColors.Default}{ArmorText(armorLost)}");
+            return;
+        }
+
+        // Fire hurts in small ticks; add them up and report once the player stops burning.
+        var key = pawn.Index;
+        var burn = _burns.TryGetValue(key, out var b) ? b : new Burn(0, 0, Server.CurrentTime, null);
+        burn.Timer?.Kill();
+        var hp = burn.Health + healthLost;
+        var armor = burn.Armor + armorLost;
+        var started = burn.Started;
+        var timer = AddTimer(0.6f, () =>
+        {
+            _burns.Remove(key);
+            var seconds = Server.CurrentTime - started;
+            Server.PrintToChatAll($"{Prefix} {utility} → {victim}: {ChatColors.Red}{hp} HP{ChatColors.Default}{ArmorText(armor)} over {seconds:F1}s");
+        });
+        _burns[key] = new Burn(hp, armor, started, timer);
     }
+
+    private static string ArmorText(int armorLost) => armorLost > 0 ? $" (-{armorLost} armor)" : "";
 
     [ConsoleCommand("css_clear", "Remove all thrown utility (flying, smoking, burning)")]
     public void OnClear(CCSPlayerController? player, CommandInfo info)
