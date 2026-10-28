@@ -56,9 +56,12 @@ Server-side skins with [WeaponPaints](https://github.com/Nereziel/cs2-WeaponPain
 on this server only, and your real inventory doesn't change. Choices are stored in a MariaDB
 database in Docker, so Docker Desktop must be running when you start the server.
 
-- **Website**: http://localhost:8080. Sign in through Steam (the official steamcommunity.com
-  page; the site only gets your SteamID). Choose weapon skins (with wear and seed) and your knife, then type
-  `!wp` in game to load them.
+- **Website**: http://localhost:8080 ([skins/site](skins/site)).
+  - **Sign in** through Steam: the official steamcommunity.com page, and the site only gets your SteamID.
+  - **Layout:** like the buy menu, one side at a time. Equipment (knife, gloves, agent, music kit, pin), then pistols, SMGs, rifles and heavy.
+  - **Picking:** click an item to search its finishes and set wear, pattern seed, name tag and StatTrak.
+  - **Sides:** "Save to both sides" (on by default) applies a change to T and CT.
+  - **In game:** saves show up straight away, because the site runs `wp_refresh` on the server over RCON.
 - **In game**:
   - `!skins`: paint only, Factory New.
   - `!knife`, `!gloves`, `!agents`, `!music`, `!pin`.

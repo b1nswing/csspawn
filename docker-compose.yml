@@ -36,18 +36,27 @@ services:
       interval: 2s
       retries: 30
 
-  # Skin picker at http://localhost:8080. The site comes from the WeaponPaints release
-  # (downloaded by scripts/setup-server.ps1); skins/config.php replaces its config.
+  # Skin picker at http://localhost:8080 (skins/site). Item lists come from the installed plugin.
   web:
     build: ./skins
     depends_on:
       db:
         condition: service_healthy
+    environment:
+      SITE_URL: http://localhost:8080  # where your browser opens it; Steam sign-in returns here
+      DB_HOST: db
+      DB_NAME: weaponpaints
+      DB_USER: weaponpaints
+      DB_PASSWORD: weaponpaints
+      # After a save the site runs wp_refresh on the server, so changes show in game right away.
+      RCON_HOST: host.docker.internal
+      RCON_PORT: "27015"
+      RCON_PASSWORD: instasmoke  # scripts/start-server.ps1
     ports:
       - 127.0.0.1:8080:80
     volumes:
-      - ./skins/website:/var/www/html:ro
-      - ./skins/config.php:/var/www/html/class/config.php:ro
+      - ./skins/site:/var/www/html:ro
+      - ./cs2-server/game/csgo/addons/counterstrikesharp/plugins/WeaponPaints/data:/srv/weaponpaints-data:ro
 
 volumes:
   nuget-cache:

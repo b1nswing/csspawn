@@ -1,6 +1,6 @@
 # Creates or updates a separate CS2 dedicated-server folder from your Steam install, then
-# installs/updates Metamod, CounterStrikeSharp and the skin plugins (WeaponPaints + its website)
-# to their latest builds. Re-run after every CS2 update (CS2 updates break CounterStrikeSharp
+# installs/updates Metamod, CounterStrikeSharp and the skin plugins (WeaponPaints) to their
+# latest builds. Re-run after every CS2 update (CS2 updates break CounterStrikeSharp
 # until a matching release is out). Stop the server first.
 #
 # Safety: only .vpk game data is hard-linked (shared with your install, never written to).
@@ -99,13 +99,11 @@ if (-not (Test-Path $marker) -or (Get-Content $marker) -ne $CssVersion) {
     Set-Content -LiteralPath $marker -Value $CssVersion
 }
 
-# --- 4. Skins: WeaponPaints, its menu dependencies, and its website -----------------------
+# --- 4. Skins: WeaponPaints and its menu dependencies -------------------------------------
 Install-Release NickFox007/AnyBaseLibCS2 AnyBaseLib.zip $csgo "$css\shared\AnyBaseLib\.installed-version"
 Install-Release NickFox007/PlayerSettingsCS2 PlayerSettings.zip $csgo "$css\plugins\PlayerSettings\.installed-version"
 Install-Release NickFox007/MenuManagerCS2 MenuManager.zip $csgo "$css\plugins\MenuManagerCore\.installed-version"
 Install-Release Nereziel/cs2-WeaponPaints WeaponPaints.zip $csgo "$css\plugins\WeaponPaints\.installed-version"
-$skins = Join-Path $PSScriptRoot '..\skins'
-Install-Release Nereziel/cs2-WeaponPaints WeaponPaints-Website.zip $skins "$skins\website\.installed-version"
 Remove-Item -Recurse -Force $tmp
 
 # CounterStrikeSharp blocks skin changes unless this is off. The CSS zip may reset it, so always set it.
