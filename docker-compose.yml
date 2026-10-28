@@ -18,5 +18,37 @@ services:
         cp /tmp/out/InstaSmoke.dll /tmp/out/InstaSmoke.pdb /plugins/InstaSmoke/
         echo "Deployed InstaSmoke to the server's plugins folder"
 
+  # Skins (WeaponPaints): database shared by the server plugin and the skin-picker website.
+  # Started by scripts/start-server.ps1; only reachable from this PC.
+  db:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: weaponpaints
+      MARIADB_USER: weaponpaints
+      MARIADB_PASSWORD: weaponpaints
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    ports:
+      - 127.0.0.1:3306:3306
+    volumes:
+      - skins-db:/var/lib/mysql
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 2s
+      retries: 30
+
+  # Skin picker at http://localhost:8080. The site comes from the WeaponPaints release
+  # (downloaded by scripts/setup-server.ps1); skins/config.php replaces its config.
+  web:
+    build: ./skins
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - 127.0.0.1:8080:80
+    volumes:
+      - ./skins/website:/var/www/html:ro
+      - ./skins/config.php:/var/www/html/class/config.php:ro
+
 volumes:
   nuget-cache:
+  skins-db:

@@ -4,14 +4,14 @@ Local CS2 dedicated server with a CounterStrikeSharp plugin that teleports you t
 on the current map, for practicing instasmokes from every spawn.
 
 The server lives in `cs2-server/`, built from your Steam CS2 install: `.vpk` game data is
-hard-linked (no extra disk space), everything else is copied. Metamod and CounterStrikeSharp
-are installed only there — your real CS2 install is never modified.
+hard-linked (no extra disk space), everything else is copied. Metamod, CounterStrikeSharp and the
+skin plugins are installed only there — your real CS2 install is never modified.
 
 ## Run
 
 ```powershell
 .\scripts\setup-server.ps1           # first time, and after every CS2 update
-.\scripts\start-server.ps1           # opens the server console window (optional: -Map de_inferno)
+.\scripts\start-server.ps1           # starts the skins database, then the server console window (optional: -Map de_inferno)
 .\scripts\deploy.ps1                 # build + install the plugin (hot-reloads on a running server)
 .\scripts\rcon.ps1 css_plugins list  # send a server command
 ```
@@ -50,10 +50,40 @@ Rethrow on a key (CS2 console, saved by CS2): `bind "j" "css_r"`. Same for check
 Binding `sv_rethrow_last_grenade` directly does not work on dedicated servers: clients aren't
 allowed to run it (not FCVAR_CLIENT_CAN_EXECUTE), so the plugin runs it on the player's behalf.
 
+## Skins
+
+Server-side skins with [WeaponPaints](https://github.com/Nereziel/cs2-WeaponPaints): you see them
+on this server only, and your real inventory doesn't change. Choices are stored in a MariaDB
+database in Docker, so Docker Desktop must be running when you start the server.
+
+- **Website**: http://localhost:8080. Sign in through Steam (the official steamcommunity.com
+  page; the site only gets your SteamID). Choose weapon skins (with wear and seed) and your knife, then type
+  `!wp` in game to load them.
+- **In game**:
+  - `!skins`: paint only, Factory New.
+  - `!knife`, `!gloves`, `!agents`, `!music`, `!pin`.
+  - `!st`: toggle StatTrak on the held weapon.
+  - `!wp`: reload your choices.
+
+The database and website keep running after you close the server: `docker compose stop db web`.
+
+WeaponPaints marks your weapons as items from your own inventory. Your CS2 client can't find them
+there, so it won't let you switch to them with the scroll wheel; number keys still work. InstaSmoke
+clears that owner mark on each weapon WeaponPaints touches, and the skins still show.
+
+Valve's server guidelines forbid giving players items they don't own. That's why setup turns off
+CounterStrikeSharp's `FollowCS2ServerGuidelines`. Valve enforces the guidelines by banning
+server login tokens (GSLT), and this LAN server doesn't use one. Never use a client-side skin
+changer: it modifies your game, and VAC bans for it.
+
 ## After a CS2 update
 
-Close the server and run `.\scripts\setup-server.ps1`. It re-syncs game files and updates Metamod and
-CounterStrikeSharp to their latest builds.
+Close the server and run `.\scripts\setup-server.ps1`. It re-syncs game files and updates Metamod,
+CounterStrikeSharp and WeaponPaints to their latest builds.
+
+WeaponPaints can break after an update too: skins stop applying, or the crash is in WeaponPaints.
+Wait for a new WeaponPaints build. Until then, practice without it by moving
+`cs2-server\game\csgo\addons\counterstrikesharp\plugins\WeaponPaints` out of the plugins folder.
 
 CS2 updates usually break CounterStrikeSharp: the server then crashes (often when you join) in
 `counterstrikesharp.dll`. If setup already installed the latest release, wait for a new one that

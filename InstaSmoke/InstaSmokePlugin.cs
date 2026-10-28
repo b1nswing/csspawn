@@ -4,6 +4,7 @@ using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes.Registration;
 using CounterStrikeSharp.API.Modules.Commands;
+using CounterStrikeSharp.API.Modules.Memory;
 using CounterStrikeSharp.API.Modules.Utils;
 using Microsoft.Extensions.Logging;
 
@@ -319,6 +320,42 @@ public class InstaSmokePlugin : BasePlugin
         // on a dedicated server, so run it on their behalf.
         player ??= Utilities.GetPlayers().FirstOrDefault(p => !p.IsBot);
         player?.ExecuteClientCommandFromServer("sv_rethrow_last_grenade");
+    }
+
+    // WeaponPaints (skins) gives weapons a made-up item ID plus your account ID, so they look like items
+    // from your own inventory. Your CS2 client can't find them there and skips them when you scroll to
+    // switch weapons (number keys still work); without the account ID they scroll normally.
+    // WeaponPaints applies skins when a weapon is given and again a frame later, and re-applies them to
+    // all your weapons when you pick up a knife. All of these come with item_pickup, so clean up after it.
+    [GameEventHandler]
+    public HookResult OnItemPickup(EventItemPickup @event, GameEventInfo info)
+    {
+        var player = @event.Userid;
+        if (player is not { IsValid: true, IsBot: false })
+            return HookResult.Continue;
+        AddTimer(0.1f, () =>
+        {
+            var weapons = player.IsValid ? player.PlayerPawn.Value?.WeaponServices?.MyWeapons : null;
+            if (weapons == null)
+                return;
+            foreach (var weapon in weapons.Select(h => h.Value).OfType<CBasePlayerWeapon>().Where(w => w.IsValid))
+                ClearMadeUpOwner(weapon);
+        });
+        return HookResult.Continue;
+    }
+
+    private const ulong FirstMadeUpItemId = 65578;  // WeaponPaints counts up from here each map
+    private const ulong LastMadeUpItemId = FirstMadeUpItemId + 10_000_000;  // real item IDs are far larger
+
+    private static void ClearMadeUpOwner(CBasePlayerWeapon weapon)
+    {
+        var item = weapon.AttributeManager.Item;
+        if (item.AccountID == 0 || item.ItemID < FirstMadeUpItemId || item.ItemID > LastMadeUpItemId)
+            return;
+        item.AccountID = 0;
+        var itemOffset = Schema.GetSchemaOffset("CEconEntity", "m_AttributeManager")
+                       + Schema.GetSchemaOffset("CAttributeContainer", "m_Item");
+        Utilities.SetStateChanged(weapon, "CEconItemView", "m_iAccountID", itemOffset);
     }
 
     // Immortality + damage report: before each hit, lift health so nothing can kill or cap the

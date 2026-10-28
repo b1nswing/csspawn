@@ -1,6 +1,7 @@
 # Creates or updates a separate CS2 dedicated-server folder from your Steam install, then
-# installs/updates Metamod + CounterStrikeSharp to their latest builds. Re-run after every CS2
-# update (CS2 updates break CounterStrikeSharp until a matching release is out). Stop the server first.
+# installs/updates Metamod, CounterStrikeSharp and the skin plugins (WeaponPaints + its website)
+# to their latest builds. Re-run after every CS2 update (CS2 updates break CounterStrikeSharp
+# until a matching release is out). Stop the server first.
 #
 # Safety: only .vpk game data is hard-linked (shared with your install, never written to).
 # Everything else is copied as a new file, so modding the server's gameinfo.gi and addons
@@ -20,6 +21,30 @@ if ((Split-Path -Qualifier $ClientDir) -ne (Split-Path -Qualifier $ServerDir)) {
 
 function Get-LinkCount([string]$Path) {
     (fsutil hardlink list $Path | Measure-Object).Count
+}
+
+# The releases/latest redirect names the tag and, unlike the GitHub API, isn't rate-limited.
+function Get-LatestTag([string]$Repo) {
+    $url = curl.exe -fsSLI -o NUL -w '%{url_effective}' "https://github.com/$Repo/releases/latest"
+    if ($LASTEXITCODE -ne 0 -or $url -notmatch '/tag/([^/]+)$') { throw "Could not resolve the latest $Repo release" }
+    $Matches[1]
+}
+
+# Extracts a release zip into $Dest, unless $Marker says that release is already installed.
+function Install-Release([string]$Repo, [string]$Asset, [string]$Dest, [string]$Marker) {
+    $tag = Get-LatestTag $Repo
+    if ((Test-Path $Marker) -and (Get-Content $Marker) -eq $tag) { return }
+    Write-Host "Installing $Repo $tag"
+    curl.exe -fsSL -o "$tmp\$Asset" "https://github.com/$Repo/releases/download/$tag/$Asset"
+    if ($LASTEXITCODE -ne 0) { throw "$Repo download failed" }
+    New-Item -ItemType Directory -Force -Path $Dest | Out-Null
+    tar.exe -xf "$tmp\$Asset" -C $Dest
+    if ($LASTEXITCODE -ne 0) { throw "Could not extract $Asset" }
+    Set-Content -LiteralPath $Marker -Value $tag
+}
+
+function Write-Utf8([string]$Path, [string]$Text) {
+    [IO.File]::WriteAllText($Path, $Text, (New-Object Text.UTF8Encoding $false))
 }
 
 # --- 1. Sync game files -------------------------------------------------------------------
@@ -62,12 +87,9 @@ if (-not (Test-Path "$csgo\addons\metamod\bin\win64\metamod.2.cs2.dll") -or
 }
 
 # --- 3. CounterStrikeSharp ----------------------------------------------------------------
-if ($CssVersion -eq 'latest') {
-    $release = curl.exe -fsSL https://api.github.com/repos/roflmuffin/CounterStrikeSharp/releases/latest | ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0) { throw "Could not resolve the latest CounterStrikeSharp release" }
-    $CssVersion = $release.tag_name.TrimStart('v')
-}
-$marker = "$csgo\addons\counterstrikesharp\.installed-version"
+if ($CssVersion -eq 'latest') { $CssVersion = (Get-LatestTag roflmuffin/CounterStrikeSharp).TrimStart('v') }
+$css = "$csgo\addons\counterstrikesharp"
+$marker = "$css\.installed-version"
 if (-not (Test-Path $marker) -or (Get-Content $marker) -ne $CssVersion) {
     Write-Host "Installing CounterStrikeSharp $CssVersion"
     $url = "https://github.com/roflmuffin/CounterStrikeSharp/releases/download/v$CssVersion/counterstrikesharp-with-runtime-windows-$CssVersion.zip"
@@ -76,9 +98,34 @@ if (-not (Test-Path $marker) -or (Get-Content $marker) -ne $CssVersion) {
     tar.exe -xf "$tmp\css.zip" -C $csgo
     Set-Content -LiteralPath $marker -Value $CssVersion
 }
+
+# --- 4. Skins: WeaponPaints, its menu dependencies, and its website -----------------------
+Install-Release NickFox007/AnyBaseLibCS2 AnyBaseLib.zip $csgo "$css\shared\AnyBaseLib\.installed-version"
+Install-Release NickFox007/PlayerSettingsCS2 PlayerSettings.zip $csgo "$css\plugins\PlayerSettings\.installed-version"
+Install-Release NickFox007/MenuManagerCS2 MenuManager.zip $csgo "$css\plugins\MenuManagerCore\.installed-version"
+Install-Release Nereziel/cs2-WeaponPaints WeaponPaints.zip $csgo "$css\plugins\WeaponPaints\.installed-version"
+$skins = Join-Path $PSScriptRoot '..\skins'
+Install-Release Nereziel/cs2-WeaponPaints WeaponPaints-Website.zip $skins "$skins\website\.installed-version"
 Remove-Item -Recurse -Force $tmp
 
-# --- 4. Add Metamod to the server's gameinfo.gi -------------------------------------------
+# CounterStrikeSharp blocks skin changes unless this is off. The CSS zip may reset it, so always set it.
+$core = "$css\configs\core.json"
+if (-not (Test-Path $core)) { Copy-Item "$css\configs\core.example.json" $core }
+Write-Utf8 $core ((Get-Content -Raw $core) -replace '("FollowCS2ServerGuidelines"\s*:\s*)true', '$1false')
+
+# Database settings must match the db service in docker-compose.yml. Other settings keep their
+# defaults, or whatever you changed in this file.
+$wpConfig = "$css\configs\plugins\WeaponPaints\WeaponPaints.json"
+$wp = if (Test-Path $wpConfig) { Get-Content -Raw $wpConfig | ConvertFrom-Json } else { New-Object PSObject }
+$settings = [ordered]@{
+    DatabaseHost = '127.0.0.1'; DatabasePort = 3306; DatabaseName = 'weaponpaints'
+    DatabaseUser = 'weaponpaints'; DatabasePassword = 'weaponpaints'; Website = 'http://localhost:8080'
+}
+foreach ($key in $settings.Keys) { $wp | Add-Member -NotePropertyName $key -NotePropertyValue $settings[$key] -Force }
+New-Item -ItemType Directory -Force -Path (Split-Path $wpConfig) | Out-Null
+Write-Utf8 $wpConfig ($wp | ConvertTo-Json -Depth 10)
+
+# --- 5. Add Metamod to the server's gameinfo.gi -------------------------------------------
 $gi = "$csgo\gameinfo.gi"
 if ((Get-LinkCount $gi) -ne 1) { throw "$gi is hard-linked to another file; refusing to modify it." }
 $lines = [IO.File]::ReadAllLines($gi)
@@ -91,7 +138,7 @@ if (-not ($lines -match 'csgo/addons/metamod')) {
     Write-Host "Added Metamod to server gameinfo.gi"
 }
 
-# --- 5. Verify the real install is untouched ----------------------------------------------
+# --- 6. Verify the real install is untouched ----------------------------------------------
 if (Select-String -LiteralPath "$ClientDir\game\csgo\gameinfo.gi" -Pattern 'metamod' -Quiet) {
     throw "WARNING: your CS2 install's gameinfo.gi mentions Metamod. Verify game files in Steam before playing!"
 }
