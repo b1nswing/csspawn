@@ -1,5 +1,6 @@
 # Creates or updates a separate CS2 dedicated-server folder from your Steam install, then
-# installs Metamod + CounterStrikeSharp into it. Re-run after every CS2 update.
+# installs/updates Metamod + CounterStrikeSharp to their latest builds. Re-run after every CS2
+# update (CS2 updates break CounterStrikeSharp until a matching release is out). Stop the server first.
 #
 # Safety: only .vpk game data is hard-linked (shared with your install, never written to).
 # Everything else is copied as a new file, so modding the server's gameinfo.gi and addons
@@ -7,7 +8,7 @@
 param(
     [string]$ClientDir = 'E:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive',
     [string]$ServerDir = (Join-Path $PSScriptRoot '..\cs2-server'),
-    [string]$CssVersion = '1.0.376'
+    [string]$CssVersion = 'latest'  # or pin one, e.g. 1.0.378
 )
 $ErrorActionPreference = 'Stop'
 $ClientDir = [IO.Path]::GetFullPath($ClientDir).TrimEnd('\')
@@ -48,15 +49,24 @@ $tmp = Join-Path $env:TEMP 'csspawn-setup'
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 
 # --- 2. Metamod ---------------------------------------------------------------------------
-if (-not (Test-Path "$csgo\addons\metamod\bin\win64\metamod.2.cs2.dll")) {
-    $file = (curl.exe -fsSL https://mms.alliedmods.net/mmsdrop/2.0/mmsource-latest-windows).Trim()
+$file = (curl.exe -fsSL https://mms.alliedmods.net/mmsdrop/2.0/mmsource-latest-windows).Trim()
+if ($LASTEXITCODE -ne 0) { throw "Could not resolve the latest Metamod build" }
+$marker = "$csgo\addons\metamod\.installed-version"
+if (-not (Test-Path "$csgo\addons\metamod\bin\win64\metamod.2.cs2.dll") -or
+    -not (Test-Path $marker) -or (Get-Content $marker) -ne $file) {
     Write-Host "Installing Metamod $file"
     curl.exe -fsSL -o "$tmp\mms.zip" "https://mms.alliedmods.net/mmsdrop/2.0/$file"
     if ($LASTEXITCODE -ne 0) { throw "Metamod download failed" }
     tar.exe -xf "$tmp\mms.zip" -C $csgo
+    Set-Content -LiteralPath $marker -Value $file
 }
 
 # --- 3. CounterStrikeSharp ----------------------------------------------------------------
+if ($CssVersion -eq 'latest') {
+    $release = curl.exe -fsSL https://api.github.com/repos/roflmuffin/CounterStrikeSharp/releases/latest | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0) { throw "Could not resolve the latest CounterStrikeSharp release" }
+    $CssVersion = $release.tag_name.TrimStart('v')
+}
 $marker = "$csgo\addons\counterstrikesharp\.installed-version"
 if (-not (Test-Path $marker) -or (Get-Content $marker) -ne $CssVersion) {
     Write-Host "Installing CounterStrikeSharp $CssVersion"

@@ -52,7 +52,10 @@ allowed to run it (not FCVAR_CLIENT_CAN_EXECUTE), so the plugin runs it on the p
 
 ## After a CS2 update
 
-1. Close the server, run `.\scripts\setup-server.ps1` to re-sync game files.
-2. If the plugin doesn't load (CounterStrikeSharp broke), bump `-CssVersion` in
-   `setup-server.ps1` and the package version in `InstaSmoke/InstaSmoke.csproj` to the latest
-   release, re-run setup, then `.\scripts\deploy.ps1`.
+Close the server and run `.\scripts\setup-server.ps1`. It re-syncs game files and updates Metamod and
+CounterStrikeSharp to their latest builds.
+
+CS2 updates usually break CounterStrikeSharp: the server then crashes (often when you join) in
+`counterstrikesharp.dll`. If setup already installed the latest release, wait for a new one that
+mentions the game update (https://github.com/roflmuffin/CounterStrikeSharp/releases), usually a few
+days, then run setup again. Close FACEIT before starting the server, or Windows reports "Access is denied".
