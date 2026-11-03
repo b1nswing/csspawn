@@ -7,17 +7,45 @@ The server lives in `cs2-server/`, built from your Steam CS2 install: `.vpk` gam
 hard-linked (no extra disk space), everything else is copied. Metamod, CounterStrikeSharp and the
 skin plugins are installed only there — your real CS2 install is never modified.
 
-## Run
+## First-time setup
+
+You need Windows 10 or 11 with CS2 installed through Steam. Then:
+
+1. **Install [Git](https://git-scm.com/download/win) and [Docker Desktop](https://www.docker.com/products/docker-desktop/)**,
+   and start Docker Desktop. It may ask to turn on WSL 2 and restart. Docker builds the plugin
+   and runs the skins database and website, so you don't need .NET or PHP on Windows.
+2. **Clone onto the same drive as CS2.** The server shares CS2's game files through hard links,
+   which only work within one drive:
+   ```powershell
+   cd E:\    # the drive that holds your SteamLibrary with CS2
+   git clone https://github.com/b1nswing/csspawn.git
+   cd csspawn
+   ```
+3. **Allow PowerShell scripts** (once per Windows user):
+   `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
+4. **Build the server:** `.\scripts\setup-server.ps1`. It finds CS2 through your Steam
+   libraries, copies about 2 GB and links the rest of the game. It also installs Metamod,
+   CounterStrikeSharp and the skin plugins. If it can't find CS2, add
+   `-ClientDir "<path to Counter-Strike Global Offensive>"`.
+5. **Build the InstaSmoke plugin:** `.\scripts\deploy.ps1`. The first run downloads the .NET SDK
+   image.
+6. **Start:** `.\scripts\start-server.ps1`. The first run downloads the database and website
+   images. Quit FACEIT first, or Windows refuses with "Access is denied".
+7. **Join:** in CS2, open the console, type `connect 127.0.0.1:27015` and join a team. Pick
+   skins at http://localhost:8081.
+
+## Everyday use
 
 ```powershell
-.\scripts\setup-server.ps1           # first time, and after every CS2 update
-.\scripts\start-server.ps1           # starts the skins database, then the server console window (optional: -Map de_inferno)
-.\scripts\deploy.ps1                 # build + install the plugin (hot-reloads on a running server)
+.\scripts\start-server.ps1           # skins database + website, then the server console window (optional: -Map de_inferno)
+.\scripts\deploy.ps1                 # rebuild + install the plugin after code changes (hot-reloads on a running server)
 .\scripts\rcon.ps1 css_plugins list  # send a server command
 ```
 
-In CS2: open the console and `connect 127.0.0.1:27015`, then join a team.
-Keep FACEIT AC closed while practicing (not required, just a precaution).
+Stop the server by closing its console window. The skins database and website keep running:
+`docker compose stop db web`. start-server starts Docker Desktop if it isn't running, because
+skins only load when the database is up before the server (the practice features work without it).
+Keep FACEIT AC closed while practicing.
 
 ## Commands (chat)
 
@@ -56,7 +84,7 @@ Server-side skins with [WeaponPaints](https://github.com/Nereziel/cs2-WeaponPain
 on this server only, and your real inventory doesn't change. Choices are stored in a MariaDB
 database in Docker, so Docker Desktop must be running when you start the server.
 
-- **Website**: http://localhost:8080 ([skins/site](skins/site)).
+- **Website**: http://localhost:8081 ([skins/site](skins/site)).
   - **Sign in** through Steam: the official steamcommunity.com page, and the site only gets your SteamID.
   - **Layout:** like the buy menu, one side at a time. Equipment (knife, gloves, agent, music kit, pin), then pistols, SMGs, rifles and heavy.
   - **Picking:** click an item to search its finishes and set wear, pattern seed, name tag and StatTrak.
@@ -67,8 +95,6 @@ database in Docker, so Docker Desktop must be running when you start the server.
   - `!knife`, `!gloves`, `!agents`, `!music`, `!pin`.
   - `!st`: toggle StatTrak on the held weapon.
   - `!wp`: reload your choices.
-
-The database and website keep running after you close the server: `docker compose stop db web`.
 
 WeaponPaints marks your weapons as items from your own inventory. Your CS2 client can't find them
 there, so it won't let you switch to them with the scroll wheel; number keys still work. InstaSmoke

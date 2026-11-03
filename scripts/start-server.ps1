@@ -6,10 +6,24 @@ $exe = Join-Path $PSScriptRoot '..\cs2-server\game\bin\win64\cs2.exe'
 if (-not (Test-Path $exe)) { throw "Server not set up yet. Run scripts\setup-server.ps1 first." }
 $exe = (Resolve-Path $exe).Path
 
-# Skins database + website (WeaponPaints). The practice server works without them.
+function Test-Docker {
+    $ErrorActionPreference = 'Continue'  # docker writes to stderr while it isn't running
+    docker version --format '{{.Server.Version}}' 2>$null | Out-Null
+    $LASTEXITCODE -eq 0
+}
+
+# Skins database + website (WeaponPaints). WeaponPaints loads your skins when you join, so the
+# database must be up before the server; start Docker Desktop if needed. Practice works without it.
+$desktop = 'C:\Program Files\Docker\Docker\Docker Desktop.exe'
+if (-not (Test-Docker) -and (Test-Path $desktop)) {
+    Write-Host 'Starting Docker Desktop...'
+    Start-Process $desktop
+    $deadline = (Get-Date).AddMinutes(3)
+    while (-not (Test-Docker) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 3 }
+}
 docker compose -f (Join-Path $PSScriptRoot '..\docker-compose.yml') up -d --wait db web
 if ($LASTEXITCODE -ne 0) { Write-Warning "Skins database didn't start (is Docker Desktop running?). Skins won't load." }
-else { Write-Host "Skin picker: http://localhost:8080" }
+else { Write-Host "Skin picker: http://localhost:8081" }
 
 Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList @(
     '-dedicated', '-insecure', '-usercon', '-condebug',

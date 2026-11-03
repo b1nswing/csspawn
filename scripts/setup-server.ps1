@@ -7,11 +7,27 @@
 # Everything else is copied as a new file, so modding the server's gameinfo.gi and addons
 # can never change your real game install.
 param(
-    [string]$ClientDir = 'E:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive',
+    [string]$ClientDir = '',  # your CS2 install; found through Steam's library folders when empty
     [string]$ServerDir = (Join-Path $PSScriptRoot '..\cs2-server'),
     [string]$CssVersion = 'latest'  # or pin one, e.g. 1.0.378
 )
 $ErrorActionPreference = 'Stop'
+
+# CS2's folder in whichever Steam library holds it.
+function Find-Cs2 {
+    $steam = (Get-ItemProperty HKCU:\Software\Valve\Steam -ErrorAction SilentlyContinue).SteamPath
+    if (-not $steam) { return $null }
+    $vdf = Join-Path $steam 'steamapps\libraryfolders.vdf'
+    $libraries = @($steam) + @(if (Test-Path $vdf) {
+        Select-String -LiteralPath $vdf -Pattern '"path"\s+"(.+)"' |
+            ForEach-Object { $_.Matches[0].Groups[1].Value -replace '\\\\', '\' }
+    })
+    # Path.Combine, not Join-Path: a library on a removed drive must not stop the search.
+    $libraries | ForEach-Object { [IO.Path]::Combine($_, 'steamapps\common\Counter-Strike Global Offensive') } |
+        Where-Object { Test-Path ([IO.Path]::Combine($_, 'game\bin\win64\cs2.exe')) } | Select-Object -First 1
+}
+if (-not $ClientDir) { $ClientDir = Find-Cs2 }
+if (-not $ClientDir) { throw "CS2 not found in your Steam libraries. Pass its folder with -ClientDir." }
 $ClientDir = [IO.Path]::GetFullPath($ClientDir).TrimEnd('\')
 $ServerDir = [IO.Path]::GetFullPath($ServerDir).TrimEnd('\')
 
@@ -117,7 +133,7 @@ $wpConfig = "$css\configs\plugins\WeaponPaints\WeaponPaints.json"
 $wp = if (Test-Path $wpConfig) { Get-Content -Raw $wpConfig | ConvertFrom-Json } else { New-Object PSObject }
 $settings = [ordered]@{
     DatabaseHost = '127.0.0.1'; DatabasePort = 3306; DatabaseName = 'weaponpaints'
-    DatabaseUser = 'weaponpaints'; DatabasePassword = 'weaponpaints'; Website = 'http://localhost:8080'
+    DatabaseUser = 'weaponpaints'; DatabasePassword = 'weaponpaints'; Website = 'http://localhost:8081'
 }
 foreach ($key in $settings.Keys) { $wp | Add-Member -NotePropertyName $key -NotePropertyValue $settings[$key] -Force }
 New-Item -ItemType Directory -Force -Path (Split-Path $wpConfig) | Out-Null
