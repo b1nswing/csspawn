@@ -359,6 +359,26 @@ public class InstaSmokePlugin : BasePlugin
         Utilities.SetStateChanged(weapon, "CEconItemView", "m_iAccountID", itemOffset);
     }
 
+    // The game counts what you buy each round and refuses a grenade once you've bought as many as
+    // ammo_grenade_limit_* lets you carry, even if you dropped them; mp_weapons_allow_typecount doesn't
+    // change that. Forgetting each purchase leaves only the carry limit, so dropping lets you buy again.
+    [GameEventHandler]
+    public HookResult OnItemPurchase(EventItemPurchase @event, GameEventInfo info)
+    {
+        var player = @event.Userid;
+        if (player is not { IsValid: true, IsBot: false })
+            return HookResult.Continue;
+        Server.NextFrame(() =>
+        {
+            var pawn = player.IsValid ? player.PlayerPawn.Value : null;
+            if (pawn?.ActionTrackingServices == null)
+                return;
+            pawn.ActionTrackingServices.WeaponPurchasesThisRound.WeaponPurchases.RemoveAll();
+            Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_pActionTrackingServices");
+        });
+        return HookResult.Continue;
+    }
+
     // Immortality + damage report: before each hit, lift health so nothing can kill or cap the
     // damage; after it, report what the hit took (armor already applied) and restore health/armor.
     private HookResult OnPlayerTakeDamagePre(CCSPlayerPawn pawn, CTakeDamageInfo info)
