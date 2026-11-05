@@ -68,8 +68,8 @@ Keep FACEIT AC closed while practicing.
 | `!rcon <command>` | Run any server command, e.g. `!rcon mp_roundtime 5` (only from this PC) |
 | `!commands` | Show this list in game |
 
-Practice settings (infinite ammo, grenade trail + utility camera, no freezetime, buy anywhere, respawn,
-no bots, no ping cooldown) are applied automatically on every map load. Players are immortal, and
+Practice settings (infinite ammo, one of each grenade, grenade trail + utility camera, no freezetime,
+buy anywhere, respawn, no bots, no ping cooldown) are applied automatically on every map load. Players are immortal, and
 utility damage is reported in chat instead (HP after armor, e.g. `HE → b1nswing: 57 HP (-13 armor)`;
 fire is summed per burn).
 

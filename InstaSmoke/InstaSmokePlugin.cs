@@ -38,7 +38,8 @@ public class InstaSmokePlugin : BasePlugin
         "mp_buytime 9999", "mp_buy_anywhere 1",
         "mp_respawn_on_death_t 1", "mp_respawn_on_death_ct 1",
         "mp_ignore_round_win_conditions 1",
-        "sv_infinite_ammo 1", "ammo_grenade_limit_total 5",
+        "sv_infinite_ammo 1",
+        "ammo_grenade_limit_total 5", "ammo_grenade_limit_default 1", "ammo_grenade_limit_flashbang 1",
         "sv_grenade_trajectory_prac_trailtime 8",  // game caps it at 8
         "sv_grenade_trajectory_prac_pipreview 1",
         "player_ping_token_cooldown 0",  // pings drive teleport/clear, so no 5-ping limit
