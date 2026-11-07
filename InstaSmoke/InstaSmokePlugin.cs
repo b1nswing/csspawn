@@ -90,6 +90,16 @@ public class InstaSmokePlugin : BasePlugin
     private readonly Dictionary<uint, (int Health, int Armor)> _healthBeforeHit = new();
     private readonly Dictionary<uint, Burn> _burns = new();  // ongoing fire damage per pawn
 
+    private record Flying(CBaseCSGrenadeProjectile Projectile, float ThrownAt)
+    {
+        public float? BouncedAt { get; set; }
+    }
+
+    private readonly Dictionary<uint, Flying> _flying = new();  // grenades that haven't gone off yet, by entity index
+
+    private static readonly string[] NotGuns = { "knife", "bayonet", "grenade", "flashbang", "molotov", "decoy", "c4" };
+    private readonly Dictionary<int, float?> _firstMove = new();  // per slot: set at a spawn, null until they move
+
     // Ring beams per spawn label (e.g. "T3"), plus every marker entity for cleanup.
     private readonly Dictionary<string, List<CBeam>> _rings = new();
     private readonly List<CBaseEntity> _markerEntities = new();
@@ -102,12 +112,17 @@ public class InstaSmokePlugin : BasePlugin
             _checkpoints.Clear();
             _rings.Clear();
             _markerEntities.Clear();
+            _flying.Clear();
+            _firstMove.Clear();
             AddTimer(2.0f, ApplyPracticeSettings);
         });
 
         AddCommandListener("player_ping", OnPingCommand);
         RegisterListener<Listeners.OnPlayerTakeDamagePre>(OnPlayerTakeDamagePre);
         RegisterListener<Listeners.OnPlayerTakeDamagePost>(OnPlayerTakeDamagePost);
+        RegisterListener<Listeners.OnEntitySpawned>(OnEntitySpawned);
+        RegisterListener<Listeners.OnEntityDeleted>(entity => _flying.Remove(entity.Index));
+        RegisterListener<Listeners.OnTick>(OnTick);
 
         if (hotReload)
         {
@@ -217,6 +232,7 @@ public class InstaSmokePlugin : BasePlugin
 
         pawn.Teleport(new Vector(checkpoint.X, checkpoint.Y, checkpoint.Z),
             new QAngle(checkpoint.Pitch, checkpoint.Yaw, 0), new Vector(0, 0, 0));
+        _firstMove.Remove(player.Slot);  // not a run from a spawn
     }
 
     [ConsoleCommand("css_smoke", "Give yourself a smoke grenade")]
@@ -379,6 +395,87 @@ public class InstaSmokePlugin : BasePlugin
         return HookResult.Continue;
     }
 
+    // Utility air time starts when the projectile appears, so it skips the time you hold the grenade
+    // and also works for rethrows, which don't send grenade_thrown.
+    private void OnEntitySpawned(CEntityInstance entity)
+    {
+        if (entity.DesignerName.EndsWith("_projectile"))
+            _flying[entity.Index] = new Flying(entity.As<CBaseCSGrenadeProjectile>(), Server.CurrentTime);
+    }
+
+    private void OnTick()
+    {
+        foreach (var grenade in _flying.Values.Where(g => g.BouncedAt == null && g.Projectile.IsValid && g.Projectile.Bounces > 0))
+            grenade.BouncedAt = Server.CurrentTime;
+
+        foreach (var slot in _firstMove.Where(m => m.Value == null).Select(m => m.Key).ToList())
+        {
+            if (Utilities.GetPlayerFromSlot(slot)?.PlayerPawn.Value?.AbsVelocity.Length2D() > 1f)
+                _firstMove[slot] = Server.CurrentTime;
+        }
+    }
+
+    [GameEventHandler]
+    public HookResult OnSmokeDetonate(EventSmokegrenadeDetonate @event, GameEventInfo info) => ReportAirTime((uint)@event.Entityid, @event.Userid, "Smoke");
+
+    [GameEventHandler]
+    public HookResult OnFlashDetonate(EventFlashbangDetonate @event, GameEventInfo info) => ReportAirTime((uint)@event.Entityid, @event.Userid, "Flash");
+
+    [GameEventHandler]
+    public HookResult OnHeDetonate(EventHegrenadeDetonate @event, GameEventInfo info) => ReportAirTime((uint)@event.Entityid, @event.Userid, "HE");
+
+    [GameEventHandler]
+    public HookResult OnDecoyStarted(EventDecoyStarted @event, GameEventInfo info) => ReportAirTime((uint)@event.Entityid, @event.Userid, "Decoy");
+
+    // molotov_detonate doesn't say which grenade it was, so take the thrower's oldest flying molotov.
+    [GameEventHandler]
+    public HookResult OnMolotovDetonate(EventMolotovDetonate @event, GameEventInfo info)
+    {
+        var thrower = @event.Userid?.PlayerPawn.Value?.Index;
+        var molotov = _flying.Values
+            .Where(g => g.Projectile.IsValid && g.Projectile.DesignerName == "molotov_projectile" && g.Projectile.Thrower.Value?.Index == thrower)
+            .MinBy(g => g.ThrownAt);
+        return molotov == null ? HookResult.Continue : ReportAirTime(molotov.Projectile.Index, @event.Userid, "Molotov");
+    }
+
+    private HookResult ReportAirTime(uint index, CCSPlayerController? player, string name)
+    {
+        if (!_flying.Remove(index, out var grenade) || player is not { IsValid: true })
+            return HookResult.Continue;
+        var wentOff = Server.CurrentTime - grenade.ThrownAt;
+        var bounce = grenade.BouncedAt - grenade.ThrownAt;
+        var text = bounce == null
+            ? $"{ChatColors.Yellow}{wentOff:F2}s{ChatColors.Default} in the air"
+            : $"{ChatColors.Yellow}{bounce:F2}s{ChatColors.Default} in the air, went off at {wentOff:F2}s";
+        player.PrintToChat($"{Prefix} {name}: {text}");
+        Logger.LogInformation("{Name} went off at {WentOff:F2}s, first bounce: {Bounce}", name, wentOff, bounce?.ToString("F2") ?? "none");
+        return HookResult.Continue;
+    }
+
+    // The next frame, because a respawning player can still have the speed they died or restarted with.
+    [GameEventHandler]
+    public HookResult OnPlayerSpawn(EventPlayerSpawn @event, GameEventInfo info)
+    {
+        var player = @event.Userid;
+        if (player is { IsValid: true, IsBot: false })
+            Server.NextFrame(() => _firstMove[player.Slot] = null);
+        return HookResult.Continue;
+    }
+
+    [GameEventHandler]
+    public HookResult OnWeaponFire(EventWeaponFire @event, GameEventInfo info)
+    {
+        var player = @event.Userid;
+        if (player is not { IsValid: true } || !_firstMove.TryGetValue(player.Slot, out var movedAt) || movedAt == null
+            || NotGuns.Any(name => @event.Weapon.Contains(name)))
+            return HookResult.Continue;
+        _firstMove.Remove(player.Slot);
+        var seconds = Server.CurrentTime - movedAt.Value;
+        player.PrintToChat($"{Prefix} First move → first shot: {ChatColors.Yellow}{seconds:F2}s");
+        Logger.LogInformation("First move to first shot: {Seconds:F2}s ({Weapon})", seconds, @event.Weapon);
+        return HookResult.Continue;
+    }
+
     // Immortality + damage report: before each hit, lift health so nothing can kill or cap the
     // damage; after it, report what the hit took (armor already applied) and restore health/armor.
     private HookResult OnPlayerTakeDamagePre(CCSPlayerPawn pawn, CTakeDamageInfo info)
@@ -502,6 +599,7 @@ public class InstaSmokePlugin : BasePlugin
             SetRingColor(previous.Label, MarkerColor(previous));
         SetRingColor(spawn.Label, CurrentColor);
         _lastSpawn[player.Slot] = spawn;
+        _firstMove[player.Slot] = null;
         player.PrintToChat($"{Prefix} {ChatColors.Yellow}{spawn.Label}{ChatColors.Default} (priority {spawn.Priority})");
     }
 

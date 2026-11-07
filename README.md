@@ -73,6 +73,14 @@ buy anywhere, respawn, no bots, no ping cooldown) are applied automatically on e
 utility damage is reported in chat instead (HP after armor, e.g. `HE → b1nswing: 57 HP (-13 armor)`;
 fire is summed per burn).
 
+Two timers report in your chat:
+
+- **Utility:** each grenade you throw or rethrow reports its time in the air, from release to first
+  bounce, and when it went off, e.g. `Smoke: 1.92s in the air, went off at 2.70s`. A grenade that goes
+  off without bouncing only shows the first number.
+- **Spawn run:** after a spawn or spawn teleport, the time from your first move to your first gun shot,
+  e.g. `First move → first shot: 3.42s`. Knives and grenades don't stop it, and `!tp` cancels it.
+
 Rethrow on a key (CS2 console, saved by CS2): `bind "j" "css_r"`. Same for checkpoints:
 `bind "k" "css_save"` and `bind "l" "css_tp"`.
 Binding `sv_rethrow_last_grenade` directly does not work on dedicated servers: clients aren't
