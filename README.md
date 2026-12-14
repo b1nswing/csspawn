@@ -3,9 +3,12 @@
 Local CS2 dedicated server with a CounterStrikeSharp plugin that teleports you to any spawn
 on the current map, for practicing instasmokes from every spawn.
 
-The server lives in `cs2-server/`, built from your Steam CS2 install: `.vpk` game data is
-hard-linked (no extra disk space), everything else is copied. Metamod, CounterStrikeSharp and the
-skin plugins are installed only there — your real CS2 install is never modified.
+The server is a separate folder built from your Steam CS2 install: `.vpk` game data is
+hard-linked (no extra disk space), everything else is copied (about 2 GB). Metamod,
+CounterStrikeSharp and the skin plugins are installed only there — your real CS2 install is never
+modified. Hard links only work within one drive, so the server folder is on CS2's drive:
+`cs2-server/` in this repo if the repo is there too, otherwise `csspawn-server` at the root of that
+drive (e.g. `E:\csspawn-server`).
 
 ## First-time setup
 
@@ -14,19 +17,20 @@ You need Windows 10 or 11 with CS2 installed through Steam. Then:
 1. **Install [Git](https://git-scm.com/download/win) and [Docker Desktop](https://www.docker.com/products/docker-desktop/)**,
    and start Docker Desktop. It may ask to turn on WSL 2 and restart. Docker builds the plugin
    and runs the skins database and website, so you don't need .NET or PHP on Windows.
-2. **Clone onto the same drive as CS2.** The server shares CS2's game files through hard links,
-   which only work within one drive:
+2. **Clone the repo** onto any drive:
    ```powershell
-   cd E:\    # the drive that holds your SteamLibrary with CS2
+   cd D:\
    git clone https://github.com/b1nswing/csspawn.git
    cd csspawn
    ```
 3. **Allow PowerShell scripts** (once per Windows user):
    `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
-4. **Build the server:** `.\scripts\setup-server.ps1`. It finds CS2 through your Steam
-   libraries, copies about 2 GB and links the rest of the game. It also installs Metamod,
-   CounterStrikeSharp and the skin plugins. If it can't find CS2, add
-   `-ClientDir "<path to Counter-Strike Global Offensive>"`.
+4. **Build the server:** `.\scripts\setup-server.ps1`. The first run asks for your CS2 folder:
+   paste its path (`...\steamapps\common\Counter-Strike Global Offensive`, or the path of `cs2.exe`
+   inside it), or press Enter to use the one it found in your Steam libraries. It then builds the
+   server folder on CS2's drive (about 2 GB there) and installs Metamod, CounterStrikeSharp and the
+   skin plugins. Both paths are saved in `.env`, so later runs and the other scripts don't ask again.
+   To change them, pass `-ClientDir "<CS2 folder>"` or `-ServerDir "<folder on CS2's drive>"`.
 5. **Build the InstaSmoke plugin:** `.\scripts\deploy.ps1`. The first run downloads the .NET SDK
    image.
 6. **Start:** `.\scripts\start-server.ps1`. The first run downloads the database and website
@@ -121,7 +125,12 @@ CounterStrikeSharp and WeaponPaints to their latest builds.
 
 WeaponPaints can break after an update too: skins stop applying, or the crash is in WeaponPaints.
 Wait for a new WeaponPaints build. Until then, practice without it by moving
-`cs2-server\game\csgo\addons\counterstrikesharp\plugins\WeaponPaints` out of the plugins folder.
+`game\csgo\addons\counterstrikesharp\plugins\WeaponPaints` in the server folder out of the plugins
+folder.
+
+If Steam moves CS2 to another drive, run setup again: it asks for the new CS2 folder and builds a
+new server folder on that drive. Then run `.\scripts\deploy.ps1` to put the InstaSmoke plugin in
+the new server, and delete the old server folder.
 
 CS2 updates usually break CounterStrikeSharp: the server then crashes (often when you join) in
 `counterstrikesharp.dll`. If setup already installed the latest release, wait for a new one that

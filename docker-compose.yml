@@ -1,13 +1,14 @@
 services:
   # Compiles the plugin and drops it into the server's plugins folder (hot reloaded).
-  # Run via scripts/deploy.ps1.
+  # Run via scripts/deploy.ps1. The server folder is ./cs2-server, or CS2_SERVER_DIR from .env when
+  # setup-server.ps1 put it on CS2's drive.
   build:
     image: mcr.microsoft.com/dotnet/sdk:10.0
     working_dir: /src
     volumes:
       - ./InstaSmoke:/src
       - nuget-cache:/root/.nuget/packages
-      - ./cs2-server/game/csgo/addons/counterstrikesharp/plugins:/plugins
+      - ${CS2_SERVER_DIR:-./cs2-server}/game/csgo/addons/counterstrikesharp/plugins:/plugins
     command:
       - sh
       - -c
@@ -56,7 +57,7 @@ services:
       - 127.0.0.1:8081:80
     volumes:
       - ./skins/site:/var/www/html:ro
-      - ./cs2-server/game/csgo/addons/counterstrikesharp/plugins/WeaponPaints/data:/srv/weaponpaints-data:ro
+      - ${CS2_SERVER_DIR:-./cs2-server}/game/csgo/addons/counterstrikesharp/plugins/WeaponPaints/data:/srv/weaponpaints-data:ro
 
 volumes:
   nuget-cache:

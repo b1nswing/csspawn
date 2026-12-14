@@ -1,10 +1,10 @@
 # Starts the practice server in its own console window. Connect in CS2 with: connect 127.0.0.1:27015
 param([string]$Map = 'de_mirage')
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'settings.ps1')
 
-$exe = Join-Path $PSScriptRoot '..\cs2-server\game\bin\win64\cs2.exe'
-if (-not (Test-Path $exe)) { throw "Server not set up yet. Run scripts\setup-server.ps1 first." }
-$exe = (Resolve-Path $exe).Path
+$exe = Join-Path (Get-ServerDir) 'game\bin\win64\cs2.exe'
+if (-not (Test-Path -LiteralPath $exe)) { throw "Server not set up yet. Run scripts\setup-server.ps1 first." }
 
 function Test-Docker {
     $ErrorActionPreference = 'Continue'  # docker writes to stderr while it isn't running

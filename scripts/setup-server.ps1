@@ -6,12 +6,17 @@
 # Safety: only .vpk game data is hard-linked (shared with your install, never written to).
 # Everything else is copied as a new file, so modding the server's gameinfo.gi and addons
 # can never change your real game install.
+#
+# Hard links only work within one drive, so the server goes on CS2's drive: cs2-server in this
+# repo when the repo is there too, else csspawn-server at the root of CS2's drive. Both paths are
+# saved in .env, so later runs and the other scripts find them.
 param(
-    [string]$ClientDir = '',  # your CS2 install; found through Steam's library folders when empty
-    [string]$ServerDir = (Join-Path $PSScriptRoot '..\cs2-server'),
+    [string]$ClientDir = '',  # your CS2 install; asked for on the first run, then remembered
+    [string]$ServerDir = '',  # a folder on CS2's drive; see above for the default
     [string]$CssVersion = 'latest'  # or pin one, e.g. 1.0.378
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'settings.ps1')
 
 # CS2's folder in whichever Steam library holds it.
 function Find-Cs2 {
@@ -26,14 +31,69 @@ function Find-Cs2 {
     $libraries | ForEach-Object { [IO.Path]::Combine($_, 'steamapps\common\Counter-Strike Global Offensive') } |
         Where-Object { Test-Path ([IO.Path]::Combine($_, 'game\bin\win64\cs2.exe')) } | Select-Object -First 1
 }
-if (-not $ClientDir) { $ClientDir = Find-Cs2 }
-if (-not $ClientDir) { throw "CS2 not found in your Steam libraries. Pass its folder with -ClientDir." }
-$ClientDir = [IO.Path]::GetFullPath($ClientDir).TrimEnd('\')
+
+# The CS2 install that holds $Path. Takes the install folder, anything inside it (Explorer's
+# "Copy as path" on cs2.exe gives a quoted path) or a Steam library folder.
+function Resolve-Cs2([string]$Path) {
+    $Path = $Path.Trim().Trim('"')
+    if (-not $Path) { return $null }
+    try { $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path) } catch { return $null }
+    for (; $dir; $dir = [IO.Path]::GetDirectoryName($dir)) {
+        foreach ($candidate in $dir, [IO.Path]::Combine($dir, 'steamapps\common\Counter-Strike Global Offensive')) {
+            if (Test-Path -LiteralPath ([IO.Path]::Combine($candidate, 'game\bin\win64\cs2.exe'))) { return $candidate.TrimEnd('\') }
+        }
+    }
+}
+
+# --- 0. Find CS2 and pick the server folder -------------------------------------------------
+# CS2: -ClientDir, else the folder saved by an earlier run, else ask.
+if ($ClientDir) {
+    $cs2 = Resolve-Cs2 $ClientDir
+    if (-not $cs2) { throw "CS2 not found at $ClientDir (no game\bin\win64\cs2.exe)" }
+} elseif ($saved = Get-Setting CS2_DIR) {
+    $cs2 = Resolve-Cs2 $saved
+    if (-not $cs2) { Write-Warning "CS2 is no longer at $saved." }
+}
+if (-not $cs2) {
+    $found = Find-Cs2
+    Write-Host 'Paste the path to your CS2 folder, e.g. E:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive'
+    if ($found) { Write-Host "or press Enter to use the one in your Steam libraries: $found" }
+    while (-not $cs2) {
+        try { $answer = Read-Host 'CS2 folder' }
+        catch { if ($found) { $answer = '' } else { throw "CS2 not found in your Steam libraries. Pass its folder with -ClientDir." } }
+        if (-not $answer.Trim() -and $found) { $cs2 = $found }
+        elseif ($answer.Trim()) {
+            $cs2 = Resolve-Cs2 $answer
+            if (-not $cs2) { Write-Host "No CS2 in $($answer.Trim().Trim('"')) (looked for game\bin\win64\cs2.exe). Try again." -ForegroundColor Yellow }
+        }
+    }
+}
+$ClientDir = $cs2
+$drive = Split-Path -Qualifier $ClientDir
+
+# Server: -ServerDir, else the saved one (or cs2-server here) if it's on CS2's drive, else
+# csspawn-server at the root of CS2's drive.
+if ($ServerDir) {
+    $ServerDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ServerDir)
+} else {
+    $ServerDir = Get-ServerDir
+    if ((Split-Path -Qualifier $ServerDir) -ne $drive) {
+        if (Test-Path -LiteralPath "$ServerDir\game\bin\win64\cs2.exe") {
+            Write-Warning "The server in $ServerDir isn't on CS2's drive ($drive), so setup builds a new one there. Afterwards run deploy.ps1, then delete the old folder."
+        }
+        $ServerDir = "$drive\csspawn-server"
+    }
+}
 $ServerDir = [IO.Path]::GetFullPath($ServerDir).TrimEnd('\')
 
-if (-not (Test-Path "$ClientDir\game\bin\win64\cs2.exe")) { throw "CS2 not found at $ClientDir" }
 if ($ServerDir.StartsWith($ClientDir, [StringComparison]::OrdinalIgnoreCase)) { throw "Server folder must be outside the CS2 install." }
-if ((Split-Path -Qualifier $ClientDir) -ne (Split-Path -Qualifier $ServerDir)) { throw "Server folder must be on the same drive as CS2 (hard links)." }
+if ((Split-Path -Qualifier $ServerDir) -ne $drive) {
+    throw "The server folder $ServerDir isn't on CS2's drive ($drive), and hard links only work within one drive. Pass -ServerDir with a folder on $drive."
+}
+Set-Setting CS2_DIR $ClientDir
+Set-Setting CS2_SERVER_DIR $(if ($ServerDir -ne $DefaultServerDir) { $ServerDir })
+Write-Host "CS2:    $ClientDir"
+Write-Host "Server: $ServerDir"
 
 function Get-LinkCount([string]$Path) {
     (fsutil hardlink list $Path | Measure-Object).Count
