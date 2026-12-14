@@ -45,7 +45,8 @@ You need Windows 10 or 11 with CS2 installed through Steam. Then:
 Stop the server by closing its console window. The skins database and website keep running:
 `docker compose stop db web`. start-server starts Docker Desktop if it isn't running, because
 skins only load when the database is up before the server (the practice features work without it).
-Keep FACEIT AC closed while practicing.
+Keep FACEIT AC closed while practicing. A competitive matchmaking cooldown doesn't stop you joining:
+start-server sets `sv_kick_players_with_cooldown 0`.
 
 ## Commands (chat)
 

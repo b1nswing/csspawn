@@ -30,6 +30,8 @@ Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList @
     # Without -ip the server binds RCON to whichever adapter it finds first (e.g. WSL's).
     '-ip', '0.0.0.0', '-port', '27015', '-maxplayers', '4',
     '+sv_lan', '1', '+sv_hibernate_when_empty', '0',
+    # Don't kick players with a matchmaking cooldown. 0 only works on -insecure servers.
+    '+sv_kick_players_with_cooldown', '0',
     '+game_type', '0', '+game_mode', '1', '+mapgroup', 'mg_active',
     '+rcon_password', 'instasmoke',
     '+map', $Map
